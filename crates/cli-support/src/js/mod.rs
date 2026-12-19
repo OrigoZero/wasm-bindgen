@@ -1246,6 +1246,11 @@ impl<'a> Context<'a> {
         } else {
             ""
         };
+        // `imports` adds import namespaces to the generated ones, and
+        // `instantiated` is handed the exports and the module before the start
+        // function runs: what a tool that split the module after wasm-bindgen
+        // ran (`wasm-split`) needs to stand in for the part it took out.
+        let split = ", imports?: WebAssembly.Imports, instantiated?: (exports: InitOutput, module: WebAssembly.Module) => void";
         let arg_optional = if has_module_or_path_optional { "?" } else { "" };
         // With TypeScript 3.8.3, I'm seeing that any "export"s at the root level cause TypeScript to ignore all "declare" statements.
         // So using "declare" everywhere for at least the NoModules option.
@@ -1266,12 +1271,12 @@ impl<'a> Context<'a> {
                 * Instantiates the given `module`, which can either be bytes or\n\
                 * a precompiled `WebAssembly.Module`.\n\
                 *\n\
-                * @param {{{{ module: SyncInitInput{memory_param}{stack_size} }}}} module - Passing `SyncInitInput` directly is deprecated.\n\
+                * @param {{{{ module: SyncInitInput{memory_param}{stack_size}{split} }}}} module - Passing `SyncInitInput` directly is deprecated.\n\
                 {memory_doc}\
                 *\n\
                 * @returns {{InitOutput}}\n\
                 */\n\
-                export function initSync(module: {{ module: SyncInitInput{memory_param}{stack_size} }} | SyncInitInput{memory_param}): InitOutput;\n\n\
+                export function initSync(module: {{ module: SyncInitInput{memory_param}{stack_size}{split} }} | SyncInitInput{memory_param}): InitOutput;\n\n\
                 "
             ));
 
@@ -1289,13 +1294,13 @@ impl<'a> Context<'a> {
             * If `module_or_path` is {{RequestInfo}} or {{URL}}, makes a request and\n\
             * for everything else, calls `WebAssembly.instantiate` directly.\n\
             *\n\
-            * @param {{{{ module_or_path: InitInput | Promise<InitInput>{memory_param}{stack_size} }}}} module_or_path - Passing `InitInput` directly is deprecated.\n\
+            * @param {{{{ module_or_path: InitInput | Promise<InitInput>{memory_param}{stack_size}{split} }}}} module_or_path - Passing `InitInput` directly is deprecated.\n\
             {memory_doc}\
             *\n\
             * @returns {{Promise<InitOutput>}}\n\
             */\n\
             {setup_function_declaration} \
-                (module_or_path{arg_optional}: {{ module_or_path: InitInput | Promise<InitInput>{memory_param}{stack_size} }} | InitInput | Promise<InitInput>{memory_param}): Promise<InitOutput>;\n",
+                (module_or_path{arg_optional}: {{ module_or_path: InitInput | Promise<InitInput>{memory_param}{stack_size}{split} }} | InitInput | Promise<InitInput>{memory_param}): Promise<InitOutput>;\n",
         ))
     }
 
@@ -1446,11 +1451,12 @@ export const __wbg_memory: WebAssembly.Memory;
         }
         format!(
             "let wasmModule, wasmInstance, wasm;
-            function __wbg_finalize_init(instance, module{init_stack_size_arg}) {{
+            function __wbg_finalize_init(instance, module{init_stack_size_arg}, instantiated) {{
                 wasmInstance = instance;
                 wasm = instance.exports;
                 wasmModule = module;
-                {init_memviews}{init_stack_size_check}{start}return wasm;
+                {init_memviews}{init_stack_size_check}if (instantiated !== undefined) instantiated(wasm, module);
+                {start}return wasm;
             }}
 
             async function __wbg_load(module, imports) {{
@@ -1499,37 +1505,39 @@ export const __wbg_memory: WebAssembly.Memory;
             function initSync(module{init_memory_arg}) {{
                 if (wasm !== undefined) return wasm;
 
+                let extra_imports, instantiated;
                 {init_stack_size}
                 if (module !== undefined) {{
                     if (Object.getPrototypeOf(module) === Object.prototype) {{
-                        ({{module{init_memory_arg}{init_stack_size_arg}}} = module)
+                        ({{module{init_memory_arg}{init_stack_size_arg}, imports: extra_imports, instantiated}} = module)
                     }} else {{
                         console.warn('using deprecated parameters for `initSync()`; pass a single object instead')
                     }}
                 }}
 
-                const imports = __wbg_get_imports({init_memory_arg_alone});
+                const imports = Object.assign(__wbg_get_imports({init_memory_arg_alone}), extra_imports);
                 if (!(module instanceof WebAssembly.Module)) {{
                     module = new WebAssembly.Module(module);
                 }}
                 const instance = new WebAssembly.Instance(module, imports);
-                return __wbg_finalize_init(instance, module{init_stack_size_arg});
+                return __wbg_finalize_init(instance, module{init_stack_size_arg}, instantiated);
             }}
 
             async function __wbg_init(module_or_path{init_memory_arg}) {{
                 if (wasm !== undefined) return wasm;
 
+                let extra_imports, instantiated;
                 {init_stack_size}
                 if (module_or_path !== undefined) {{
                     if (Object.getPrototypeOf(module_or_path) === Object.prototype) {{
-                        ({{module_or_path{init_memory_arg}{init_stack_size_arg}}} = module_or_path)
+                        ({{module_or_path{init_memory_arg}{init_stack_size_arg}, imports: extra_imports, instantiated}} = module_or_path)
                     }} else {{
                         console.warn('using deprecated parameters for the initialization function; pass a single object instead')
                     }}
                 }}
 
                 {default_module_path}
-                const imports = __wbg_get_imports({init_memory_arg_alone});
+                const imports = Object.assign(__wbg_get_imports({init_memory_arg_alone}), extra_imports);
 
                 if (typeof module_or_path === 'string' || (typeof Request === 'function' && module_or_path instanceof Request) || (typeof URL === 'function' && module_or_path instanceof URL)) {{
                     module_or_path = fetch(module_or_path);
@@ -1537,7 +1545,7 @@ export const __wbg_memory: WebAssembly.Memory;
 
                 const {{ instance, module }} = await __wbg_load(await module_or_path, imports);
 
-                return __wbg_finalize_init(instance, module{init_stack_size_arg});
+                return __wbg_finalize_init(instance, module{init_stack_size_arg}, instantiated);
             }}
             ",
             start = if needs_manual_start && self.threads_enabled {
