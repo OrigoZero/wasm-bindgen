@@ -19,9 +19,9 @@ declare interface InitOutput {
  * If `module_or_path` is {RequestInfo} or {URL}, makes a request and
  * for everything else, calls `WebAssembly.instantiate` directly.
  *
- * @param {{ module_or_path: InitInput | Promise<InitInput>, memory?: WebAssembly.Memory, thread_stack_size?: number }} module_or_path - Passing `InitInput` directly is deprecated.
+ * @param {{ module_or_path: InitInput | Promise<InitInput>, memory?: WebAssembly.Memory, thread_stack_size?: number, imports?: WebAssembly.Imports, instantiated?: (exports: InitOutput, module: WebAssembly.Module) => void }} module_or_path - Passing `InitInput` directly is deprecated.
  * @param {WebAssembly.Memory} memory - Deprecated.
  *
  * @returns {Promise<InitOutput>}
  */
-declare function wasm_bindgen (module_or_path?: { module_or_path: InitInput | Promise<InitInput>, memory?: WebAssembly.Memory, thread_stack_size?: number } | InitInput | Promise<InitInput>, memory?: WebAssembly.Memory): Promise<InitOutput>;
+declare function wasm_bindgen (module_or_path?: { module_or_path: InitInput | Promise<InitInput>, memory?: WebAssembly.Memory, thread_stack_size?: number, imports?: WebAssembly.Imports, instantiated?: (exports: InitOutput, module: WebAssembly.Module) => void } | InitInput | Promise<InitInput>, memory?: WebAssembly.Memory): Promise<InitOutput>;

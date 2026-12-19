@@ -29,10 +29,11 @@ let wasm_bindgen = (function(exports) {
     }
 
     let wasmModule, wasmInstance, wasm;
-    function __wbg_finalize_init(instance, module) {
+    function __wbg_finalize_init(instance, module, instantiated) {
         wasmInstance = instance;
         wasm = instance.exports;
         wasmModule = module;
+        if (instantiated !== undefined) instantiated(wasm, module);
         return wasm;
     }
 
@@ -78,30 +79,32 @@ let wasm_bindgen = (function(exports) {
     function initSync(module) {
         if (wasm !== undefined) return wasm;
 
+        let extra_imports, instantiated;
 
         if (module !== undefined) {
             if (Object.getPrototypeOf(module) === Object.prototype) {
-                ({module} = module)
+                ({module, imports: extra_imports, instantiated} = module)
             } else {
                 console.warn('using deprecated parameters for `initSync()`; pass a single object instead')
             }
         }
 
-        const imports = __wbg_get_imports();
+        const imports = Object.assign(__wbg_get_imports(), extra_imports);
         if (!(module instanceof WebAssembly.Module)) {
             module = new WebAssembly.Module(module);
         }
         const instance = new WebAssembly.Instance(module, imports);
-        return __wbg_finalize_init(instance, module);
+        return __wbg_finalize_init(instance, module, instantiated);
     }
 
     async function __wbg_init(module_or_path) {
         if (wasm !== undefined) return wasm;
 
+        let extra_imports, instantiated;
 
         if (module_or_path !== undefined) {
             if (Object.getPrototypeOf(module_or_path) === Object.prototype) {
-                ({module_or_path} = module_or_path)
+                ({module_or_path, imports: extra_imports, instantiated} = module_or_path)
             } else {
                 console.warn('using deprecated parameters for the initialization function; pass a single object instead')
             }
@@ -110,7 +113,7 @@ let wasm_bindgen = (function(exports) {
         if (module_or_path === undefined && script_src !== undefined) {
             module_or_path = script_src.replace(/\.js$/, "_bg.wasm");
         }
-        const imports = __wbg_get_imports();
+        const imports = Object.assign(__wbg_get_imports(), extra_imports);
 
         if (typeof module_or_path === 'string' || (typeof Request === 'function' && module_or_path instanceof Request) || (typeof URL === 'function' && module_or_path instanceof URL)) {
             module_or_path = fetch(module_or_path);
@@ -118,7 +121,7 @@ let wasm_bindgen = (function(exports) {
 
         const { instance, module } = await __wbg_load(await module_or_path, imports);
 
-        return __wbg_finalize_init(instance, module);
+        return __wbg_finalize_init(instance, module, instantiated);
     }
 
     return Object.assign(__wbg_init, { initSync }, exports);

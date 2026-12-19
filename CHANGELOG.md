@@ -5,6 +5,14 @@
 
 ### Added
 
+* Added the `imports` and `instantiated` properties to the object parameter of
+  `default()` (`init()`) and `initSync()` on the `web` and `no-modules`
+  targets. `imports` holds import namespaces added to the generated ones, and
+  `instantiated` is called with the instance's exports and its module before
+  the module's start function runs. A module divided after `wasm-bindgen` ran (binaryen's
+  `wasm-split`) imports placeholders for the functions taken out of it, and
+  these are where a loader supplies them.
+
 ### Changed
 
 ### Fixed
