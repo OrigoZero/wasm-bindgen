@@ -151,6 +151,12 @@ resolver = "2"
 # wasm-bindgen-test-runner parses every test artifact with walrus, and held
 # 4060 MiB for a 63 MB module through 0.26.2 and 1403 MiB through this commit.
 walrus = { git = "https://github.com/OrigoZero/walrus", rev = "eca8f7b1bc1dbfdb0c6d70ed5bd324f6542aa218" }
+# tiny_http from the OrigoZero/tiny-http fork, branch `zero`: the 0.12.0 release
+# with every accepted connection served at once. wasm-bindgen-test-runner serves
+# a test page through it, and 0.12.0 could leave one of several connections
+# opened together unread until another closed, which kept a page's worker from
+# ever loading its module.
+tiny_http = { git = "https://github.com/OrigoZero/tiny-http", rev = "1412801bdc10c4f52cbb907110db564b3442f0db" }
 js-sys = { path = 'crates/js-sys' }
 wasm-bindgen = { path = '.' }
 wasm-bindgen-futures = { path = 'crates/futures' }
