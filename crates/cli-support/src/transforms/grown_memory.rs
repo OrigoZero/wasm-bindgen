@@ -21,7 +21,7 @@
 //! * has every atomic instruction that reads (a load, a read-modify-write, a
 //!   compare-and-exchange, a wait, a fence) followed by a call that compares
 //!   that word with `memory.size`, which reads the thread's own copy, and runs
-//!   `memory.grow` by zero pages when the copy is behind. Growing, by any
+//!   `memory.grow` by zero pages while the copy is behind. Growing, by any
 //!   amount, brings the calling thread's copy up to date.
 //!
 //! An address a thread learns without one, such as from a message a worker is
@@ -32,7 +32,10 @@ use super::threads::ThreadCount;
 use crate::wasm_conventions;
 use anyhow::Error;
 use walrus::ir::*;
-use walrus::{FunctionBuilder, FunctionId, FunctionKind, LocalFunction, MemoryId, Module, ValType};
+use walrus::{
+    FunctionBuilder, FunctionId, FunctionKind, InstrSeqBuilder, LocalFunction, MemoryId, Module,
+    ValType,
+};
 
 /// Run the pass over every function of `module`, whose threading transform
 /// answered `threads`. It leaves a memory that cannot grow as it is.
@@ -170,21 +173,30 @@ fn grow(module: &mut Module, memory: MemoryId, reached: i32) -> FunctionId {
 /// Bring this thread's copy of the memory's size up to date when it is behind
 /// the word at `reached`.
 fn see(module: &mut Module, memory: MemoryId, reached: i32) -> FunctionId {
+    let behind = |body: &mut InstrSeqBuilder<'_>| {
+        body.i32_const(reached)
+            .load(memory, LoadKind::I32 { atomic: false }, WORD)
+            .memory_size(memory)
+            .binop(BinaryOp::I32GtU);
+    };
     let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
     builder.name("__wbindgen_memory_seen".into());
-    builder
-        .func_body()
-        .i32_const(reached)
-        .load(memory, LoadKind::I32 { atomic: false }, WORD)
-        .memory_size(memory)
-        .binop(BinaryOp::I32GtU)
-        .if_else(
-            None,
-            |behind| {
-                behind.i32_const(0).memory_grow(memory).drop();
-            },
-            |_| {},
-        );
+    let mut body = builder.func_body();
+    behind(&mut body);
+    body.if_else(
+        None,
+        |then| {
+            // Until it is up to date: the head of a loop is an interrupt check
+            // as well.
+            then.loop_(None, |again| {
+                let next = again.id();
+                again.i32_const(0).memory_grow(memory).drop();
+                behind(again);
+                again.br_if(next);
+            });
+        },
+        |_| {},
+    );
     builder.finish(vec![], &mut module.funcs)
 }
 
@@ -284,9 +296,16 @@ mod tests {
                 "memory.size",
                 "i32.gt_u",
                 "if ;; label = @1",
+                "loop ;; label = @2",
                 "i32.const 0",
                 "memory.grow",
                 "drop",
+                "i32.const 64",
+                "i32.load",
+                "memory.size",
+                "i32.gt_u",
+                "br_if 0 (;@2;)",
+                "end",
                 "else",
                 "end"
             ]
