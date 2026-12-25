@@ -1,6 +1,7 @@
 pub mod catch_handler;
 pub mod export_sp_restore;
 pub mod externref;
+pub mod grown_memory;
 pub mod multi_value;
 pub mod threads;
 

@@ -493,6 +493,13 @@ impl Bindgen {
         // unnecessary things here.
         gc_module_and_adapters(&mut module);
 
+        // Last of the transformations, so that it covers what the ones before
+        // it emit.
+        if let Some(threads) = thread_count {
+            transforms::grown_memory::run(&mut module, threads)
+                .context("failed to have threads see the memory grow")?;
+        }
+
         let stem = self.stem()?;
 
         // Now we execute the JS generation passes to actually emit JS/TypeScript/etc.
