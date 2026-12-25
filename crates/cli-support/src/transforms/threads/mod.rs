@@ -4,8 +4,8 @@ use std::cmp;
 use walrus::ir::Value;
 use walrus::FunctionBuilder;
 use walrus::{
-    ir::MemArg, ConstExpr, ExportItem, FunctionId, GlobalId, InstrSeqBuilder, Memory, MemoryId,
-    Module, ValType,
+    ir::MemArg, ConstExpr, ExportItem, FunctionId, GlobalId, InstrSeqBuilder, LocalId, Memory,
+    MemoryId, Module, ValType,
 };
 
 pub const PAGE_SIZE: u32 = 1 << 16;
@@ -16,7 +16,10 @@ const ATOMIC_MEM_ARG: MemArg = MemArg {
 };
 
 #[derive(Clone, Copy)]
-pub struct ThreadCount(walrus::LocalId);
+pub struct ThreadCount {
+    count: LocalId,
+    pages_reached_addr: i32,
+}
 
 /// Is threaded Wasm enabled?
 pub fn is_enabled(module: &Module) -> bool {
@@ -78,8 +81,10 @@ pub fn run(module: &mut Module) -> Result<Option<ThreadCount>, Error> {
     // - A thread id counter.
     // - A temporary stack for calls to `malloc()` and `free()`.
     // - A lock to synchronize usage of the above stack.
+    // - The number of pages a thread has grown the memory to (`grown_memory`).
     // For this, we allocate 1 extra page of memory (should be enough as temporary
-    // stack) and grab the first 2 _aligned_ i32 words to use as counter and lock.
+    // stack) and grab the first 3 _aligned_ i32 words to use as counter, lock
+    // and page count.
     let static_data_align = 4;
     let static_data_pages = 1;
     let (base, addr) = allocate_static_data(mem, static_data_pages, static_data_align)?;
@@ -140,14 +145,23 @@ pub fn run(module: &mut Module) -> Result<Option<ThreadCount>, Error> {
     //   call while the leader is destroying its stack! You should make sure that this cannot happen.
     inject_destroy(module, &tls, &stack, memory)?;
 
-    Ok(Some(thread_count))
+    Ok(Some(ThreadCount {
+        count: thread_count,
+        pages_reached_addr: thread_counter_addr + 8,
+    }))
 }
 
 impl ThreadCount {
+    /// The address of the word `grown_memory` writes the size the memory has
+    /// reached to. It holds zero until a thread grows the memory.
+    pub fn pages_reached_addr(self) -> i32 {
+        self.pages_reached_addr
+    }
+
     pub fn wrap_start(self, builder: &mut FunctionBuilder, start: FunctionId) {
         // We only want to call the start function if we are in the first thread.
         // The thread counter should be 0 for the first thread.
-        builder.func_body().local_get(self.0).if_else(
+        builder.func_body().local_get(self.count).if_else(
             None,
             |_| {},
             |body| {
@@ -240,7 +254,7 @@ fn inject_start(
     stack: &Stack,
     thread_counter_addr: i32,
     memory: MemoryId,
-) -> Result<ThreadCount, Error> {
+) -> Result<LocalId, Error> {
     use walrus::ir::*;
 
     let local = module.locals.add(ValType::I32);
@@ -312,7 +326,7 @@ fn inject_start(
     let id = builder.finish(vec![stack_size], &mut module.funcs);
     module.start = Some(id);
 
-    Ok(ThreadCount(thread_count))
+    Ok(thread_count)
 }
 
 fn inject_destroy(
