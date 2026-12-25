@@ -20,9 +20,15 @@
 //!   returns, and
 //! * has every atomic instruction that reads (a load, a read-modify-write, a
 //!   compare-and-exchange, a wait, a fence) followed by a call that compares
-//!   that word with `memory.size`, which reads the thread's own copy, and runs
-//!   `memory.grow` by zero pages while the copy is behind. Growing, by any
-//!   amount, brings the calling thread's copy up to date.
+//!   that word with a global of the thread's own, the size its copy is known to
+//!   have reached. Once the word has passed it, the call runs `memory.grow` by
+//!   zero pages while `memory.size`, which reads the copy, is behind the word,
+//!   and keeps the size it then reads in the global. Growing, by any amount,
+//!   brings the calling thread's copy up to date.
+//!
+//! The global keeps the check to two reads and a comparison wherever it runs:
+//! in Firefox `memory.size` is a call out of the module, several times the cost
+//! of the atomic instruction it would follow.
 //!
 //! An address a thread learns without one, such as from a message a worker is
 //! posted, reaches the module through a call from JavaScript, which is an
@@ -33,8 +39,7 @@ use crate::wasm_conventions;
 use anyhow::Error;
 use walrus::ir::*;
 use walrus::{
-    FunctionBuilder, FunctionId, FunctionKind, InstrSeqBuilder, LocalFunction, MemoryId, Module,
-    ValType,
+    ConstExpr, FunctionBuilder, FunctionId, FunctionKind, LocalFunction, MemoryId, Module, ValType,
 };
 
 /// Run the pass over every function of `module`, whose threading transform
@@ -170,33 +175,50 @@ fn grow(module: &mut Module, memory: MemoryId, reached: i32) -> FunctionId {
     builder.finish(vec![pages], &mut module.funcs)
 }
 
-/// Bring this thread's copy of the memory's size up to date when it is behind
-/// the word at `reached`.
+/// Bring this thread's copy of the memory's size up to date once the word at
+/// `reached` has passed the size the copy is known to have reached.
 fn see(module: &mut Module, memory: MemoryId, reached: i32) -> FunctionId {
-    let behind = |body: &mut InstrSeqBuilder<'_>| {
-        body.i32_const(reached)
-            .load(memory, LoadKind::I32 { atomic: false }, WORD)
-            .memory_size(memory)
-            .binop(BinaryOp::I32GtU);
-    };
+    // Each thread has an instance, and so a global, of its own. It never holds
+    // more than `memory.size` answers on the thread, whose size only rises.
+    let known =
+        module
+            .globals
+            .add_local(ValType::I32, true, false, ConstExpr::Value(Value::I32(0)));
+    module.globals.get_mut(known).name = Some("__wbindgen_memory_known".into());
+
     let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
     builder.name("__wbindgen_memory_seen".into());
-    let mut body = builder.func_body();
-    behind(&mut body);
-    body.if_else(
-        None,
-        |then| {
-            // Until it is up to date: the head of a loop is an interrupt check
-            // as well.
-            then.loop_(None, |again| {
-                let next = again.id();
-                again.i32_const(0).memory_grow(memory).drop();
-                behind(again);
-                again.br_if(next);
-            });
-        },
-        |_| {},
-    );
+    builder
+        .func_body()
+        .i32_const(reached)
+        .load(memory, LoadKind::I32 { atomic: false }, WORD)
+        .global_get(known)
+        .binop(BinaryOp::I32GtU)
+        .if_else(
+            None,
+            |passed| {
+                passed.block(None, |current| {
+                    let done = current.id();
+                    // Until it is up to date: the head of a loop is an
+                    // interrupt check as well.
+                    current.loop_(None, |again| {
+                        let next = again.id();
+                        again
+                            .i32_const(reached)
+                            .load(memory, LoadKind::I32 { atomic: false }, WORD)
+                            .memory_size(memory)
+                            .binop(BinaryOp::I32LeU)
+                            .br_if(done)
+                            .i32_const(0)
+                            .memory_grow(memory)
+                            .drop()
+                            .br(next);
+                    });
+                });
+                passed.memory_size(memory).global_set(known);
+            },
+            |_| {},
+        );
     builder.finish(vec![], &mut module.funcs)
 }
 
@@ -293,19 +315,24 @@ mod tests {
             [
                 "i32.const 64",
                 "i32.load",
-                "memory.size",
+                "global.get $__wbindgen_memory_known",
                 "i32.gt_u",
                 "if ;; label = @1",
-                "loop ;; label = @2",
-                "i32.const 0",
-                "memory.grow",
-                "drop",
+                "block ;; label = @2",
+                "loop ;; label = @3",
                 "i32.const 64",
                 "i32.load",
                 "memory.size",
-                "i32.gt_u",
-                "br_if 0 (;@2;)",
+                "i32.le_u",
+                "br_if 1 (;@2;)",
+                "i32.const 0",
+                "memory.grow",
+                "drop",
+                "br 0 (;@3;)",
                 "end",
+                "end",
+                "memory.size",
+                "global.set $__wbindgen_memory_known",
                 "else",
                 "end"
             ]
