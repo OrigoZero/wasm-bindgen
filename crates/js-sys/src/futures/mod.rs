@@ -40,12 +40,6 @@ use core::future::{Future, IntoFuture};
 use core::panic::AssertUnwindSafe;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
-#[cfg(all(
-    all(target_family = "wasm", not(target_os = "wasi")),
-    feature = "std",
-    panic = "unwind"
-))]
-use futures_util::FutureExt;
 use wasm_bindgen::__rt::marker::ErasableGeneric;
 #[cfg(all(
     all(target_family = "wasm", not(target_os = "wasi")),
@@ -238,6 +232,28 @@ impl<T: FromWasmAbi + 'static> IntoFuture for Promise<T> {
     }
 }
 
+/// Poll `future`, answering a panic it raised as its end.
+///
+/// The catch stands in a function of its own, which the compiler keeps whole.
+/// Inlined into a function that also drops locals as a panic passes through it,
+/// LLVM 23 names the wrong label in one of the `try_table`s it writes for the
+/// two, and the module does not validate.
+#[cfg(all(
+    all(target_family = "wasm", not(target_os = "wasi")),
+    feature = "std",
+    panic = "unwind"
+))]
+#[inline(never)]
+fn poll_caught<F: Future>(
+    future: Pin<&mut F>,
+    cx: &mut Context<'_>,
+) -> Poll<Result<F::Output, alloc::boxed::Box<dyn core::any::Any + Send>>> {
+    match std::panic::catch_unwind(AssertUnwindSafe(|| future.poll(cx))) {
+        Ok(polled) => polled.map(Ok),
+        Err(payload) => Poll::Ready(Err(payload)),
+    }
+}
+
 /// Converts a Rust `Future` into a JavaScript `Promise`.
 ///
 /// This function will take any future in Rust and schedule it to be executed,
@@ -313,7 +329,8 @@ where
     Promise::new(&mut move |resolve, reject| {
         let future = future.take().unwrap_throw();
         spawn_local(async move {
-            let res = future.catch_unwind().await;
+            let mut future = core::pin::pin!(future);
+            let res = core::future::poll_fn(|cx| poll_caught(future.as_mut(), cx)).await;
             match res {
                 Ok(Ok(val)) => {
                     resolve.call(&JsValue::UNDEFINED, (&val,)).unwrap_throw();
