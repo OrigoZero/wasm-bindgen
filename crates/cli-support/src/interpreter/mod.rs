@@ -120,7 +120,7 @@ impl Interpreter {
     ///
     /// Note that the `module` passed in to this function must be the same as
     /// the `module` passed to `interpret` below.
-    pub fn new(module: &Module) -> Result<Interpreter, anyhow::Error> {
+    pub fn new(module: &mut Module) -> Result<Interpreter, anyhow::Error> {
         let mut ret = Interpreter {
             // Mirror the module's own linear memory so the stack pointer's
             // snapshotted value is directly valid as an index. If there is no
@@ -223,20 +223,51 @@ impl Interpreter {
         }
 
         // Setup skip_interpret id and skip_calls
-        if let Some(export) = module
+        let skip = module
             .exports
             .iter()
             .find(|export| export.name == "__wbindgen_skip_interpret_calls")
-        {
-            let id = match export.item {
+            .map(|export| (export.id(), export.item));
+        if let Some((export, item)) = skip {
+            let id = match item {
                 walrus::ExportItem::Function(id) => id,
                 _ => panic!("__wbindgen_skip_interpret_calls must be an export function"),
             };
-            ret.skip_interpret = Some(export.id());
+            ret.skip_interpret = Some(export);
+            module.read_function_body(id)?;
             ret.skip_calls = skip_calls(module, id);
         }
 
         Ok(ret)
+    }
+
+    /// Reads into instructions the body of each of `functions` and of every
+    /// function interpreting one may call, for a module that holds its bodies
+    /// as bytes (`Bindgen::keep_function_bodies`).
+    pub fn read_bodies(
+        &self,
+        module: &mut Module,
+        functions: impl IntoIterator<Item = FunctionId>,
+    ) -> Result<(), anyhow::Error> {
+        let mut to_read: Vec<_> = functions.into_iter().collect();
+        while let Some(id) = to_read.pop() {
+            let walrus::FunctionKind::Local(local) = &module.funcs.get(id).kind else {
+                continue;
+            };
+            let Some(body) = local.kept_body() else {
+                continue;
+            };
+            // An `invoke_*` calls whichever function of the table it is given.
+            if body
+                .calls()
+                .any(|call| self.invoke_imports.contains_key(&call))
+            {
+                to_read.extend(self.funcref_table.values());
+            }
+            to_read.extend(body.calls().filter(|call| !self.skip_calls.contains(call)));
+            module.read_function_body(id)?;
+        }
+        Ok(())
     }
 
     /// Interprets the execution of the descriptor function `func`.

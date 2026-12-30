@@ -3698,7 +3698,7 @@ dependencies = [
 [[package]]
 name = "walrus"
 version = "0.26.2"
-source = "git+https://github.com/OrigoZero/walrus?rev=eca8f7b1bc1dbfdb0c6d70ed5bd324f6542aa218#eca8f7b1bc1dbfdb0c6d70ed5bd324f6542aa218"
+source = "git+https://github.com/OrigoZero/walrus?rev=f83e6ec3f482cba61ae3dd3e4833187040a4c105#f83e6ec3f482cba61ae3dd3e4833187040a4c105"
 dependencies = [
  "anyhow",
  "gimli",
@@ -3714,7 +3714,7 @@ dependencies = [
 [[package]]
 name = "walrus-macro"
 version = "0.26.0"
-source = "git+https://github.com/OrigoZero/walrus?rev=eca8f7b1bc1dbfdb0c6d70ed5bd324f6542aa218#eca8f7b1bc1dbfdb0c6d70ed5bd324f6542aa218"
+source = "git+https://github.com/OrigoZero/walrus?rev=f83e6ec3f482cba61ae3dd3e4833187040a4c105#f83e6ec3f482cba61ae3dd3e4833187040a4c105"
 dependencies = [
  "heck",
  "proc-macro2",

@@ -33,6 +33,7 @@ pub struct Bindgen {
     demangle: bool,
     keep_lld_exports: bool,
     keep_debug: bool,
+    keep_function_bodies: bool,
     remove_name_section: bool,
     remove_producers_section: bool,
     omit_default_module_path: bool,
@@ -108,6 +109,7 @@ impl Bindgen {
             demangle: true,
             keep_lld_exports: false,
             keep_debug: false,
+            keep_function_bodies: false,
             remove_name_section: false,
             remove_producers_section: false,
             emit_start: true,
@@ -267,6 +269,16 @@ impl Bindgen {
 
     pub fn keep_debug(&mut self, keep_debug: bool) -> &mut Bindgen {
         self.keep_debug = keep_debug;
+        self
+    }
+
+    /// Copies each function body nothing here edits from the input, with the
+    /// functions, types and globals it names at their new indices, instead of
+    /// reading it into instructions and writing those. The output runs the
+    /// same; a copied body keeps the linker's padded constants and offsets.
+    /// `keep_debug` on a module carrying DWARF reads every body all the same.
+    pub fn keep_function_bodies(&mut self, keep: bool) -> &mut Bindgen {
+        self.keep_function_bodies = keep;
         self
     }
 
@@ -548,6 +560,7 @@ impl Bindgen {
             // validation!
             .strict_validate(false)
             .generate_dwarf(self.keep_debug)
+            .keep_function_bodies(self.keep_function_bodies)
             .generate_name_section(!self.remove_name_section)
             .generate_producers_section(!self.remove_producers_section)
             .parse(bytes)

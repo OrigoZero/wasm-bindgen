@@ -3,11 +3,11 @@ use walrus::ModuleConfig;
 
 fn interpret(wat: &str, name: &str, result: &[u32]) {
     let wasm = wat::parse_str(wat).unwrap();
-    let module = ModuleConfig::new()
+    let mut module = ModuleConfig::new()
         .generate_producers_section(false)
         .parse(&wasm)
         .unwrap();
-    let mut i = Interpreter::new(&module).unwrap();
+    let mut i = Interpreter::new(&mut module).unwrap();
     let id = module
         .exports
         .iter()

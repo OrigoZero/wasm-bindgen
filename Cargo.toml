@@ -149,8 +149,9 @@ resolver = "2"
 # instruction and its location where 0.26.2 holds 96, no growth slack kept in a
 # finished sequence, and no DWARF bookkeeping for a module carrying no DWARF).
 # wasm-bindgen-test-runner parses every test artifact with walrus, and held
-# 4060 MiB for a 63 MB module through 0.26.2 and 1403 MiB through this commit.
-walrus = { git = "https://github.com/OrigoZero/walrus", rev = "eca8f7b1bc1dbfdb0c6d70ed5bd324f6542aa218" }
+# 4060 MiB for a 63 MB module through 0.26.2 and 1403 MiB through `eca8f7b`.
+# `--keep-function-bodies` is walrus's `ModuleConfig::keep_function_bodies`.
+walrus = { git = "https://github.com/OrigoZero/walrus", rev = "f83e6ec3f482cba61ae3dd3e4833187040a4c105" }
 # tiny_http from the OrigoZero/tiny-http fork, branch `zero`: the 0.12.0 release
 # with every accepted connection served at once. wasm-bindgen-test-runner serves
 # a test page through it, and 0.12.0 could leave one of several connections

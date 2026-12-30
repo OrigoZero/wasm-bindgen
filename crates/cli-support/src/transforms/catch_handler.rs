@@ -565,6 +565,15 @@ fn rewrite_calls(
             continue;
         }
 
+        if let Some(body) = func.kept_body_mut() {
+            for called in body.calls_mut() {
+                if let Some(wrapper) = wrappers.get(called) {
+                    *called = *wrapper;
+                }
+            }
+            continue;
+        }
+
         let entry = func.entry_block();
         dfs_pre_order_mut(&mut CallRewriter { wrappers }, func, entry);
     }

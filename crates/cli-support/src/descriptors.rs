@@ -51,8 +51,19 @@ impl WasmBindgenDescriptorsSection {
             to_remove.push(id);
         }
 
+        let prefix = "__wbindgen_describe_";
+        let described: Vec<_> = module
+            .exports
+            .iter()
+            .filter(|export| export.name.starts_with(prefix))
+            .filter_map(|export| match export.item {
+                walrus::ExportItem::Function(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        interpreter.read_bodies(module, described)?;
+
         for export in module.exports.iter() {
-            let prefix = "__wbindgen_describe_";
             if !export.name.starts_with(prefix) {
                 continue;
             }
@@ -94,6 +105,12 @@ impl WasmBindgenDescriptorsSection {
         // target type descriptors.
         let mut replace_with_imports = Vec::new();
         for (func_id, local) in module.funcs.iter_local() {
+            if let Some(body) = local.kept_body() {
+                if body.calls().any(|called| called == wbindgen_describe_cast) {
+                    replace_with_imports.push(func_id);
+                }
+                continue;
+            }
             let mut find = FindDescribeCast {
                 wbindgen_describe_cast,
                 found: false,
@@ -103,6 +120,7 @@ impl WasmBindgenDescriptorsSection {
                 replace_with_imports.push(func_id);
             }
         }
+        interpreter.read_bodies(module, replace_with_imports.iter().copied())?;
         for func_id in replace_with_imports {
             let descriptor = interpreter.interpret_descriptor(func_id, module);
             let descriptor = Descriptor::decode(descriptor);

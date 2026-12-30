@@ -588,8 +588,45 @@ impl Transform<'_> {
     }
 
     fn rewrite_calls(&mut self, module: &mut Module) -> Result<(), Error> {
+        // An intrinsic that becomes instructions is written into a body read
+        // into instructions; every other call only changes its function.
+        let read: Vec<_> = module
+            .funcs
+            .iter_local()
+            .filter(|(_, func)| {
+                func.kept_body().is_some_and(|body| {
+                    body.calls().any(|called| {
+                        matches!(
+                            self.intrinsic_map.get(&called),
+                            Some(Intrinsic::TableGrow | Intrinsic::TableSetNull)
+                        )
+                    })
+                })
+            })
+            .map(|(id, _)| id)
+            .collect();
+        for id in read {
+            module.read_function_body(id)?;
+        }
+
         for (id, func) in module.funcs.iter_local_mut() {
             if self.shims.contains(&id) {
+                continue;
+            }
+            if let Some(body) = func.kept_body_mut() {
+                for called in body.calls_mut() {
+                    *called = match self.intrinsic_map.get(called) {
+                        Some(Intrinsic::DropRef) => self.heap_dealloc()?,
+                        Some(Intrinsic::CloneRef) => self.clone_ref()?,
+                        Some(Intrinsic::TableGrow | Intrinsic::TableSetNull) => {
+                            unreachable!("the body was read into instructions")
+                        }
+                        None => match self.import_map.get(called) {
+                            Some(shim) => *shim,
+                            None => continue,
+                        },
+                    };
+                }
                 continue;
             }
             let entry = func.entry_block();
