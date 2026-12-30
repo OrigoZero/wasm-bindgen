@@ -338,6 +338,41 @@ fn runtest_targets_mvp() -> Result<()> {
     })
 }
 
+/// The files of `kept` are the files of `out`, the modules once each has been
+/// read into instructions and written again.
+fn assert_same_output(out: &Path, kept: &Path) -> Result<()> {
+    for entry in fs::read_dir(out)? {
+        let path = entry?.path();
+        let other = kept.join(path.file_name().unwrap());
+        if path.is_dir() {
+            assert_same_output(&path, &other)?;
+        } else if path.extension().is_some_and(|ext| ext == "wasm") {
+            pretty_assertions::assert_str_eq!(settled(&path)?, settled(&other)?);
+        } else {
+            pretty_assertions::assert_str_eq!(
+                fs::read_to_string(&path)?,
+                fs::read_to_string(&other)?
+            );
+        }
+    }
+    Ok(())
+}
+
+fn settled(wasm: &Path) -> Result<String> {
+    let mut bytes = fs::read(wasm)?;
+    for _ in 0..4 {
+        let next = ModuleConfig::new()
+            .generate_producers_section(false)
+            .parse(&bytes)?
+            .emit_wasm();
+        if next == bytes {
+            break;
+        }
+        bytes = next;
+    }
+    wasmprinter::print_bytes(&bytes)
+}
+
 fn runtest_with_opts(
     test: PathBuf,
     suffix: Option<&str>,
@@ -390,6 +425,15 @@ fn runtest_with_opts(
         let out_dir = project
             .wasm_bindgen(&format!("{flags} --out-name reference_test"))
             .unwrap();
+
+        // A module whose function bodies are copied from the input has the
+        // same glue and the same instructions.
+        let kept_dir = project
+            .wasm_bindgen(&format!(
+                "{flags} --out-name reference_test --keep-function-bodies"
+            ))
+            .unwrap();
+        assert_same_output(&out_dir, &kept_dir)?;
 
         // suffix the file name with the sanitized flags
         let test = if all_flags.len() > 1 {

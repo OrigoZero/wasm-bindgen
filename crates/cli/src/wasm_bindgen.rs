@@ -72,6 +72,12 @@ struct Args {
     keep_debug: bool,
     #[arg(
         long,
+        help = "Copy the function bodies that need no edit from the input instead of writing \
+                them again: several times faster, for a slightly larger module"
+    )]
+    keep_function_bodies: bool,
+    #[arg(
+        long,
         value_name = "MODE",
         help = "Whether or not to use TextEncoder#encodeInto",
         value_parser = ["test", "always", "never"]
@@ -161,6 +167,7 @@ fn rmain(args: &Args) -> Result<(), Error> {
         .demangle(!args.no_demangle)
         .keep_lld_exports(args.keep_lld_exports)
         .keep_debug(args.keep_debug)
+        .keep_function_bodies(args.keep_function_bodies)
         .remove_name_section(args.remove_name_section)
         .remove_producers_section(args.remove_producers_section)
         .typescript(!args.no_typescript)

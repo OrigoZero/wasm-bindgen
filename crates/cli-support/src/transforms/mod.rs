@@ -66,6 +66,11 @@ pub fn detect_exception_handling_version(
 
     for func in module.funcs.iter() {
         if let walrus::FunctionKind::Local(local) = &func.kind {
+            if let Some(body) = local.kept_body() {
+                // A body holding a `try` is one read into instructions.
+                detector.has_try_table |= body.catches();
+                continue;
+            }
             walrus::ir::dfs_in_order(&mut detector, local, local.entry_block());
         }
         // Early exit if we've found both

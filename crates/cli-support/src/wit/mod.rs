@@ -324,6 +324,12 @@ impl<'a> Context<'a> {
         }
         let mut replace = Replace { map };
         for (_id, func) in self.module.funcs.iter_local_mut() {
+            if let Some(body) = func.kept_body_mut() {
+                for function in body.functions_mut() {
+                    replace.visit_function_id_mut(function);
+                }
+                continue;
+            }
             let entry = func.entry_block();
             walrus::ir::dfs_pre_order_mut(&mut replace, func, entry);
         }

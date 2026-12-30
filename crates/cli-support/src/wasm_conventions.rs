@@ -270,7 +270,12 @@ pub fn get_or_insert_start_builder(module: &mut Module) -> &mut FunctionBuilder 
     let prev_start = get_start(module);
 
     let id = match prev_start {
-        Ok(id) => id,
+        Ok(id) => {
+            module
+                .read_function_body(id)
+                .expect("the start function's body reads into instructions");
+            id
+        }
         Err(prev_start) => {
             let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
 

@@ -48,14 +48,30 @@ pub fn run(module: &mut Module, threads: ThreadCount) -> Result<(), Error> {
     let memory = wasm_conventions::get_memory(module)?;
     let of = module.memories.get(memory);
     if of.maximum != Some(of.initial) {
-        rewrite(module, memory, threads.pages_reached_addr());
+        rewrite(module, memory, threads.pages_reached_addr())?;
     }
     Ok(())
 }
 
-fn rewrite(module: &mut Module, memory: MemoryId, reached: i32) {
+fn rewrite(module: &mut Module, memory: MemoryId, reached: i32) -> Result<(), Error> {
+    let read: Vec<_> = module
+        .funcs
+        .iter_local()
+        .filter(|(_, func)| {
+            func.kept_body()
+                .is_some_and(|body| body.grows_memory() || body.reads_atomically())
+        })
+        .map(|(id, _)| id)
+        .collect();
+    for id in read {
+        module.read_function_body(id)?;
+    }
+
     let mut rewrites = Vec::new();
     for (id, func) in module.funcs.iter_local() {
+        if func.kept_body().is_some() {
+            continue;
+        }
         let sites = sites(func, memory);
         if !sites.is_empty() {
             rewrites.push((id, sites));
@@ -78,6 +94,7 @@ fn rewrite(module: &mut Module, memory: MemoryId, reached: i32) {
             }
         }
     }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -234,7 +251,7 @@ mod tests {
                 (func $f (export "f") (param i32) {body}))"#
         ));
         let memory = module.get_memory_id().unwrap();
-        super::rewrite(&mut module, memory, 64);
+        super::rewrite(&mut module, memory, 64).unwrap();
         walrus::passes::gc::run(&mut module);
         let wasm = module.emit_wasm();
         let features = wasmparser::WasmFeatures::default() | wasmparser::WasmFeatures::THREADS;

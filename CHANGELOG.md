@@ -13,6 +13,12 @@
   `wasm-split`) imports placeholders for the functions taken out of it, and
   these are where a loader supplies them.
 
+* Added `--keep-function-bodies`. The body of every function the bindings
+  leave as it is stays the bytes the linker wrote, with the indices in it
+  renumbered, rather than being read into an IR and written again. The glue is
+  the same file and the module does the same; the flag is for a large module
+  bound again on every edit.
+
 ### Changed
 
 ### Fixed
